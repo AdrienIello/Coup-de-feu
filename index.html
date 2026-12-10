@@ -157,6 +157,12 @@ main#game{padding-top:60px}
 :root body[data-bg=etoile]{background-color:#8e1b2b;background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 2px,transparent 2px 6px),linear-gradient(180deg,#a02335,#701220)}
 :root body[data-bg=etoile]::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(circle at 12% 15%,rgba(255,190,80,.55),transparent 28%),radial-gradient(circle at 88% 80%,rgba(255,190,80,.5),transparent 30%),radial-gradient(circle at 80% 12%,rgba(255,170,60,.35),transparent 22%);animation:flick 2.3s ease-in-out infinite alternate}
 @media (prefers-reduced-motion:reduce){body,body::after{animation:none!important}}
+/* Écran figé pendant la partie */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+html.lock,html.lock body{overflow:hidden;height:100%;overscroll-behavior:none}
+html.lock body{padding-bottom:12px}
+main.fit .pad button{padding-top:var(--py)!important;padding-bottom:var(--py)!important}
+main.fit .time{font-size:var(--tf)!important}
 </style>
 </head>
 <body>
@@ -304,7 +310,7 @@ main#game{padding-top:60px}
     dispEl.className="display"; msgEl.className="msg"; msgEl.textContent="";
     setPad(true); startB.hidden=true; doneB.hidden=false; retryRow.hidden=true; durSel.disabled=true;
     pauseB.hidden=false; pauseB.textContent="Pause"; paused=false; timeEl.classList.remove("paused"); startAmbient();
-    show(total);
+    show(total); if(typeof fit==="function") fit();
     timer=setInterval(tick,50);
   }
 
@@ -406,7 +412,7 @@ main#game{padding-top:60px}
   $("quick").addEventListener("click", function(){ ensureCtx(); menuEl.hidden=true; quickS.hidden=false; });
   $("camp").addEventListener("click", function(){ ensureCtx(); menuEl.hidden=true; campEl.hidden=false; });
   $("campBack").addEventListener("click", function(){ campEl.hidden=true; quickS.hidden=true; menuEl.hidden=false; });
-  function goMenu(){ setBg(); svc=null; reset(); gameEl.hidden=true; campEl.hidden=true; menuEl.hidden=false; }
+  function goMenu(){ setBg(); svc=null; reset(); gameEl.hidden=true; lockOn(false); campEl.hidden=true; menuEl.hidden=false; }
   $("menuB").addEventListener("click", goMenu); $("menuEnd").addEventListener("click", goMenu);
 
   var EM={taches:"🎨",souris:"🐭",feu:"🔥",chaos:"🔀",roul:"🔄",dem:"💬",contours:"✏️",cafe:"☕",cloches:"🛎️",chefs:"👨‍🍳"};
@@ -444,13 +450,13 @@ main#game{padding-top:60px}
     briefEl.innerHTML=h;
   }
   function setBg(x){ if(x) document.body.dataset.bg=x; else delete document.body.dataset.bg; }
-  function startSvc(e,l){ setBg(["ecole","bistrot","wagon","gastro","etoile"][e]); svc={e:e,l:l}; campEl.hidden=true; gameEl.hidden=false; reset(); openPop(briefPop()); }
+  function startSvc(e,l){ setBg(["ecole","bistrot","wagon","gastro","etoile"][e]); svc={e:e,l:l}; campEl.hidden=true; gameEl.hidden=false; reset(); lockOn(true); openPop(briefPop()); }
   function nextSvc(){ var e=svc.e,l=svc.l+1; if(l>2){ e++; l=0; } if(e>=EST.length){ goMenu(); return; } startSvc(e,l); }
   function afterEnd(){
-    modsClear(); if(!svc) return;
+    modsClear(); if(!svc){ fit(); return; }
     startB.hidden=true; retryRow.hidden=false;
     if(lastWin){ $("again10").hidden=true; noteEl.hidden=true; }
-    nextB.hidden=!!isLast();
+    nextB.hidden=!!isLast(); fit();
   }
   EST.forEach(function(E,i){
     var d=document.createElement("div"); d.className="est"; d.innerHTML="<b>"+ROM[i]+" · "+E.n+"</b>";
@@ -609,7 +615,7 @@ main#game{padding-top:60px}
     var lv=$("qLvl").value; quickDur=180; quickMods=[];
     qRad.forEach(function(r){ if(r.checked) quickDur=+r.value; });
     qBoxes.forEach(function(c){ if(c.checked) quickMods.push(["souris","feu","roul","dem"].indexOf(c.value)>=0?c.value+lv:c.value); });
-    setBg(); svc=null; reset(); quickS.hidden=true; gameEl.hidden=false; openPop(briefPop());
+    setBg(); svc=null; reset(); quickS.hidden=true; gameEl.hidden=false; lockOn(true); openPop(briefPop());
   });
   var platEl=$("platS"), wl=null;
   function keepAwake(on){
@@ -677,6 +683,28 @@ main#game{padding-top:60px}
     tone(660,0,.15,"square",.15); tone(880,.18,.2,"square",.15);
     setTimeout(function(){ d.remove(); },ms);
   }
+  // Écran figé : pas de défilement ni de zoom pendant la partie, et le jeu tient dans l'écran
+  var de=document.documentElement;
+  function lockOn(on){ de.classList.toggle("lock",on); if(on){ try{ window.scrollTo(0,0); }catch(e){} } fit(); }
+  function fit(){
+    gameEl.classList.remove("fit"); gameEl.style.removeProperty("--py"); gameEl.style.removeProperty("--tf");
+    if(!de.classList.contains("lock")||gameEl.hidden) return;
+    function ov(){ return Math.ceil(gameEl.getBoundingClientRect().top+gameEl.scrollHeight+12-window.innerHeight); }
+    var over=ov(); if(over<=0) return;
+    var cs=getComputedStyle(btns[1]), py=parseFloat(cs.paddingTop)||16, tf=parseFloat(getComputedStyle(timeEl).fontSize)||72;
+    var npy=Math.max(4,py-over/8);
+    gameEl.style.setProperty("--py",npy+"px"); gameEl.style.setProperty("--tf",tf+"px"); gameEl.classList.add("fit");
+    over=ov();
+    if(over>0) gameEl.style.setProperty("--tf",Math.max(40,tf-over)+"px");
+  }
+  document.addEventListener("touchmove",function(e){
+    if(!de.classList.contains("lock")) return;
+    if(e.target.closest&&e.target.closest(".popbox")) return;
+    e.preventDefault();
+  },{passive:false});
+  ["gesturestart","gesturechange"].forEach(function(t){ document.addEventListener(t,function(e){ e.preventDefault(); },{passive:false}); });
+  window.addEventListener("resize",function(){ setTimeout(fit,60); });
+  window.addEventListener("orientationchange",function(){ setTimeout(fit,300); });
   nextB.addEventListener("click", nextSvc);
   startB.addEventListener("click", function(){stars=3; begin(0);});
   doneB.addEventListener("click", function(){finish(true);});
